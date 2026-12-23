@@ -234,11 +234,96 @@ fact08_tbl <- dplyr::bind_rows(
                    enrolled_recent_pct = enrolled_all_pct_recent)) |>
   dplyr::mutate(enrolled_change_pp = enrolled_recent_pct - enrolled_base_pct)
 
+# 10) 90 percent intervals for Fact 8's changes: Poisson(1) weights per
+#     household (CPSID), one draw per replicate shared by every month and
+#     group, 5th to 95th percentile. They cover repeat interviews and the 2019
+#     sample, not PSU clustering or ratio estimation (IPUMS has no design
+#     identifiers).
+fact08_reps_int <- 500L
+fact08_window_tbl <- dplyr::bind_rows(
+  tibble::tibble(ym_int = recent_ym_int, period_chr = "recent"),
+  tibble::tibble(ym_int = 2019L * 12L + (recent_ym_int - 1L) %% 12L + 1L,
+                 period_chr = "base"))
+person_list <- list()
+for (year_int in unique((fact08_window_tbl$ym_int - 1L) %/% 12L)) {
+  person_list[[as.character(year_int)]] <- read_panel_year(
+    year_int, c("YEAR", "MONTH", "AGE", "SEX", "EMPSTAT", "EDUC", "SCHLCOLL",
+                "CPSID", "WTFINL")) |>
+    dplyr::mutate(ym_int = YEAR * 12L + MONTH,
+                  sex_chr = dplyr::if_else(SEX == 2L, "Women", "Men"),
+                  degree_chr = degree_group(EDUC),
+                  status_chr = lf_status(EMPSTAT),
+                  employed_flag = status_chr == "E",
+                  enrolled_flag = SCHLCOLL %in% enrolled_codes_int) |>
+    dplyr::filter(AGE >= 22L, AGE <= 29L, !is.na(status_chr),
+                  !is.na(degree_chr), !is.na(WTFINL), WTFINL > 0) |>
+    dplyr::inner_join(fact08_window_tbl, by = "ym_int",
+                      relationship = "many-to-one")
+}
+person_tbl <- dplyr::bind_rows(person_list)
+if (anyNA(person_tbl$CPSID) || any(person_tbl$CPSID == 0)) {
+  stop("Fact 8 intervals: a record has no household id (CPSID).")
+}
+household_id_num <- sort(unique(person_tbl$CPSID))
+household_int <- match(person_tbl$CPSID, household_id_num)
+boot_cell_tbl <- person_tbl |>
+  dplyr::distinct(sex_chr, degree_chr, period_chr, ym_int) |>
+  dplyr::arrange(sex_chr, degree_chr, period_chr, ym_int)
+boot_cell_int <- match(
+  with(person_tbl, paste(sex_chr, degree_chr, ym_int)),
+  with(boot_cell_tbl, paste(sex_chr, degree_chr, ym_int)))
+# Columns: working, not working, then the same two for the enrolled only.
+boot_flag_mat <- with(person_tbl, cbind(
+  employed_flag, !employed_flag, employed_flag & enrolled_flag,
+  !employed_flag & enrolled_flag))
+# Replicate 0 uses the survey weights as they are (the check below).
+boot_change_list <- vector("list", fact08_reps_int + 1L)
+for (rep_int in 0L:fact08_reps_int) {
+  multiplier_num <- if (rep_int == 0L) {
+    rep(1, length(household_id_num))
+  } else {
+    stats::rpois(length(household_id_num), 1)
+  }
+  sum_mat <- rowsum(
+    boot_flag_mat * person_tbl$WTFINL * multiplier_num[household_int],
+    boot_cell_int, reorder = TRUE)
+  share_mat <- 100 * cbind(
+    "Working" = sum_mat[, 3L] / sum_mat[, 1L],
+    "Not working" = sum_mat[, 4L] / sum_mat[, 2L],
+    "All" = (sum_mat[, 3L] + sum_mat[, 4L]) /
+      (sum_mat[, 1L] + sum_mat[, 2L]))
+  boot_change_list[[rep_int + 1L]] <- dplyr::bind_cols(
+    boot_cell_tbl, tibble::as_tibble(share_mat)) |>
+    tidyr::pivot_longer(c("Working", "Not working", "All"),
+                        names_to = "work_chr", values_to = "share_pct") |>
+    dplyr::group_by(sex_chr, degree_chr, work_chr) |>
+    dplyr::summarise(
+      boot_change_pp = mean(share_pct[period_chr == "recent"]) -
+        mean(share_pct[period_chr == "base"]), .groups = "drop") |>
+    dplyr::mutate(rep_int = rep_int)
+}
+fact08_ci_tbl <- dplyr::bind_rows(boot_change_list) |>
+  dplyr::group_by(sex_chr, degree_chr, work_chr) |>
+  dplyr::summarise(
+    boot_point_pp = boot_change_pp[rep_int == 0L],
+    change_ci90_low_pp = stats::quantile(boot_change_pp[rep_int > 0L], 0.05,
+                                         names = FALSE),
+    change_ci90_high_pp = stats::quantile(boot_change_pp[rep_int > 0L], 0.95,
+                                          names = FALSE),
+    ci_replicates_int = sum(rep_int > 0L), .groups = "drop")
+fact08_tbl <- dplyr::inner_join(
+  fact08_tbl, fact08_ci_tbl, by = c("sex_chr", "degree_chr", "work_chr"),
+  relationship = "one-to-one", unmatched = "error")
+stopifnot(nrow(fact08_tbl) == 12L,
+          max(abs(fact08_tbl$boot_point_pp -
+                    fact08_tbl$enrolled_change_pp)) < tol_num)
+fact08_tbl <- dplyr::select(fact08_tbl, -boot_point_pp)
+
 ################################################################################
 ###                           5. Titles and notes                            ###
 ################################################################################
 
-# 10) The figure script reads the titles and on-image notes from here.
+# 11) The figure script reads the titles and on-image notes from here.
 index_note_chr <- paste0(
   "Note: 12-month trailing averages of monthly rates; each group's 2019 ",
   "= 100. Shaded: NBER recession.")
@@ -274,8 +359,10 @@ readme_tbl <- tibble::tribble(
   paste0("Note: Open dot = same months of 2019 (0); filled dot = change by ",
          "the latest 12 months, ending ", latest_chr, ". Enrolled = in high ",
          "school or college last week. Not working = unemployed or not in the ",
-         "labor force."),
-  "Ages 22-29. Share enrolled in school, by sex, degree and work status.",
+         "labor force. Lines = 90% confidence intervals."),
+  paste("Ages 22-29. Share enrolled in school, by sex, degree and work",
+        "status. Intervals: 5th to 95th percentile of", fact08_reps_int,
+        "household bootstrap replicates."),
   "fact10a", "Employment rate by age pair within 22-29 since 2016",
   paste0("Note: 11- or 12-month rolling averages of monthly rates; each ",
          "group's 2019 = 100. Shaded: NBER recession. All education levels."),

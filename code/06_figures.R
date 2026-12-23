@@ -632,11 +632,13 @@ save_figure(fact07_gtable, "fact07_leaving_and_finding_work", 4.8)
 ################################################################################
 
 # 8) The change in the share enrolled among the working, the not working and
-#    all, from an open dot at 0 (2019) to a filled dot.
+#    all, from an open dot at 0 (2019) to a filled dot, with the change's 90
+#    percent interval as a thin line.
 fact08_y_num <- c("Working" = 3, "Not working" = 2, "All" = 0.9)
 fact08_y_label_chr <- c("Working", "Not working", "All 22-29")
-fact08_x_limits_num <- c(-9, 5)
-fact08_gap_num <- 0.35         # change label gap from the dot, points
+fact08_x_limits_num <- c(-14.5, 9)
+fact08_gap_num <- 0.4          # change label gap from the interval, points
+fact08_label_num <- 2.4        # width of a change label, points
 fact08_tbl <- sheet_list$fact08 |>
   dplyr::mutate(
     y_num = unname(fact08_y_num[work_chr]),
@@ -647,13 +649,19 @@ fact08_tbl <- sheet_list$fact08 |>
     # "-0.0" prints as "0.0".
     change_chr = sub("^[-+](0\\.0)$", "\\1",
                      sprintf("%+.1f", round(enrolled_change_pp, 1L))),
-    change_x_num = enrolled_change_pp + dir_num * fact08_gap_num,
+    change_x_num = dplyr::if_else(
+      dir_num > 0, change_ci90_high_pp + fact08_gap_num,
+      change_ci90_low_pp - fact08_gap_num),
     change_hjust_num = dplyr::if_else(dir_num > 0, 0, 1))
 stopifnot(nrow(fact08_tbl) == 12L, !anyNA(fact08_tbl$y_num),
           !anyNA(fact08_tbl$panel_fct), !anyNA(fact08_tbl$col_chr),
-          # Each change label (about 1.5 points wide) fits inside the panel.
-          all(fact08_tbl$change_x_num - 1.5 > fact08_x_limits_num[1L]),
-          all(fact08_tbl$change_x_num + 1.5 < fact08_x_limits_num[2L]))
+          # Each interval and change label fits inside the panel.
+          all(fact08_tbl$change_ci90_low_pp > fact08_x_limits_num[1L]),
+          all(fact08_tbl$change_ci90_high_pp < fact08_x_limits_num[2L]),
+          all(fact08_tbl$change_x_num - fact08_label_num *
+                (fact08_tbl$dir_num < 0) > fact08_x_limits_num[1L]),
+          all(fact08_tbl$change_x_num + fact08_label_num *
+                (fact08_tbl$dir_num > 0) < fact08_x_limits_num[2L]))
 fact08_obj <- ggplot(fact08_tbl) +
   geom_vline(xintercept = 0, color = col_context,
                       linewidth = 0.4) +
@@ -664,6 +672,9 @@ fact08_obj <- ggplot(fact08_tbl) +
                         linewidth = 1.4, alpha = 0.35) +
   geom_point(aes(0, y_num), shape = 21, size = 2.6,
                       stroke = 0.8, fill = col_white, color = col_context) +
+  geom_segment(aes(x = change_ci90_low_pp, xend = change_ci90_high_pp,
+                   y = y_num, yend = y_num, color = col_chr),
+               linewidth = 0.5) +
   geom_point(aes(enrolled_change_pp, y_num,
                                    color = col_chr), size = 2.8) +
   geom_text(aes(change_x_num, y_num, label = change_chr,
@@ -673,7 +684,7 @@ fact08_obj <- ggplot(fact08_tbl) +
   facet_wrap(~panel_fct, ncol = 2L) +
   scale_color_identity() +
   scale_x_continuous(
-    limits = fact08_x_limits_num, breaks = seq(-8, 4, 2),
+    limits = fact08_x_limits_num, breaks = seq(-12, 8, 4),
     labels = function(x) sub("^\\+0$", "0", sprintf("%+d", as.integer(x)))) +
   scale_y_continuous(breaks = unname(fact08_y_num),
                               labels = fact08_y_label_chr,
