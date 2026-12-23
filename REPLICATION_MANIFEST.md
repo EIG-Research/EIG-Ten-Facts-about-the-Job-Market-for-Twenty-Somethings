@@ -1,0 +1,44 @@
+# Replication manifest summary
+
+- Built: 2026-12-23
+- Source project: Ten Facts about the Job Market for Twenty-Somethings
+- Files included: 36
+- Safety scan: CRITICAL=0 HIGH=0 MEDIUM=1
+
+## Included files
+- code/00_setup.R
+- code/01_download_data.R
+- code/02_build_panel.R
+- code/03_figure_data.R
+- code/04_job_flows.R
+- code/05_ai_exposure.R
+- code/06_figures.R
+- code/ipums_samples.csv
+- code/run_all.R
+- code/theme/eig_theme.R
+- data/reference/exposure/README.md
+- data/reference/exposure/gpt4_beta_occ2010.csv
+- output/figures/fact01_employment_by_age.png
+- output/figures/fact01_employment_by_age.svg
+- output/figures/fact02_employment_by_degree.png
+- output/figures/fact02_employment_by_degree.svg
+- output/figures/fact03_employment_by_sex_degree.png
+- output/figures/fact03_employment_by_sex_degree.svg
+- output/figures/fact04_employment_young_vs_older.png
+- output/figures/fact04_employment_young_vs_older.svg
+- output/figures/fact05_women_labor_force_by_age.png
+- output/figures/fact05_women_labor_force_by_age.svg
+- output/figures/fact06_employment_change_by_status.png
+- output/figures/fact06_employment_change_by_status.svg
+- output/figures/fact07_leaving_and_finding_work.png
+- output/figures/fact07_leaving_and_finding_work.svg
+- output/figures/fact08_school_enrollment_by_work.png
+- output/figures/fact08_school_enrollment_by_work.svg
+- output/figures/fact10a_employment_by_two_year_age_since_2016.png
+- output/figures/fact10a_employment_by_two_year_age_since_2016.svg
+- output/figures/fact10b_employment_by_two_year_age_2026.png
+- output/figures/fact10b_employment_by_two_year_age_2026.svg
+- output/tables/fact07_job_flows.csv
+- output/tables/fact09_ai_exposure.csv
+- output/tables/fact09_ai_exposure.png
+- output/tables/figure_data.xlsx
